@@ -520,6 +520,33 @@ let test_unavailable_native () =
       (Sys.file_exists (Filename.concat dir "output/_unavailable"));
     Alcotest.(check string) "native build input unchanged" before (read_text input))
 
+let sha = String.make 64 'a'
+let asset ?(sha=sha) ?(mime="image/jpeg") () =
+  obj ["sha256", `String sha; "mime", `String mime; "bytes", `Int 1234; "width", `Int 300; "height", `Int 450]
+let image ?(sha=sha) ?(alt="cover") () = obj ["kind", `String "image"; "sha256", `String sha; "alt", `String alt]
+let with_assets assets json = set "assets" (`List assets) json
+let test_images () =
+  Alcotest.(check (list (pair string string))) "a listed JPEG by digest, with its size"
+    ["PUBLICA.tree", "\\title{Public title}\n\\p{\\<html:img>[src]{/media/" ^ sha
+      ^ ".jpg}[alt]{cover}[width]{300}[height]{450}{}}\n"]
+    (compile (with_assets [asset ()] (forest [tree ~id:"PUBLICA" ~content:[image ()] ()])));
+  let good content = forest [tree ~id:"PUBLICA" ~content ()] in
+  List.iter reject
+    [good [image ()];
+     with_assets [asset ~sha:(String.make 64 'b') ()] (good [image ()]);
+     with_assets [asset ~mime:"image/png" ()] (good [image ()]);
+     with_assets [asset ~sha:"../x" ()] (good [image ~sha:"../x" ()]);
+     with_assets [asset (); asset ()] (good [image ()]);
+     with_assets [asset ()] (good [image ~alt:"a\nb" ()]);
+     with_assets [set "path" (`String "PRIVATE") (asset ())] (good [image ()]);
+     with_assets [set "width" (`Int 0) (asset ())] (good [image ()]);
+     with_assets [asset ()] (good [set "src" (`String "x") (image ())])]
+let test_isbn () =
+  let book isbn = forest [set "properties" (obj ["isbn", strings [isbn]]) (tree ~id:"PUBLICA" ())] in
+  Alcotest.(check (list (pair string string))) "isbn is a native meta"
+    ["PUBLICA.tree", "\\title{Public title}\n\\meta{isbn}{9784003368916}\n"] (compile (book "9784003368916"));
+  List.iter (fun isbn -> reject (book isbn)) ["978\\x"; "isbn 978"; String.make 18 '9']
+
 let () = Alcotest.run "Public_forest"
   ["public-v2", [Alcotest.test_case "literal root and isolated Markdown" `Quick test_basic;
     Alcotest.test_case "exact schema rejects unknown keys and types" `Quick test_schema;
@@ -545,4 +572,6 @@ let () = Alcotest.run "Public_forest"
     Alcotest.test_case "unavailable semantic literal label and closed validation" `Quick test_unavailable_literal_label;
     Alcotest.test_case "unavailable keeps dangling/raw/graph guards closed" `Quick test_unavailable_guard_regression;
     Alcotest.test_case "unavailable actual CLI refusal before writes" `Quick test_unavailable_cli;
-    Alcotest.test_case "unavailable exact href and literal label in native HTML" `Quick test_unavailable_native]]
+    Alcotest.test_case "unavailable exact href and literal label in native HTML" `Quick test_unavailable_native;
+    Alcotest.test_case "sanitized JPEGs by digest, only when listed" `Quick test_images;
+    Alcotest.test_case "isbn meta with ISBN characters only" `Quick test_isbn]]

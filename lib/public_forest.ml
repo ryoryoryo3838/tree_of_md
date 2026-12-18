@@ -1,6 +1,9 @@
 type error = Invalid_json | Schema | Invalid_id | Duplicate_id | Invalid_date
            | Unsafe_markdown | Missing_target | Cycle | Limit | Io | Unsafe_output
-type t = Yojson.Safe.t list
+(* The roots, and the projection's sanitized JPEGs by digest with their size,
+   which an image node names. The bytes travel beside the projection (the
+   producer writes them as <sha256>.jpg); the site serves them at /media/. *)
+type t = { roots : Yojson.Safe.t list; images : (string * (int * int)) list }
 let error_code = function
  | Invalid_json -> "PF_JSON" | Schema -> "PF_SCHEMA" | Invalid_id -> "PF_ID"
  | Duplicate_id -> "PF_DUPLICATE_ID" | Invalid_date -> "PF_DATE"
@@ -123,7 +126,7 @@ let id json = let s = string json in
   if String.length s > 250 then fail Limit; s
 let boolean = function `Bool b -> b | _ -> fail Schema
 let property_keys = ["position"; "institution"; "venue"; "source"; "doi";
-  "orcid"; "external"; "slides"; "video"; "bibtex"; "author"]
+  "orcid"; "external"; "slides"; "video"; "bibtex"; "author"; "isbn"]
 let starts prefix s = String.starts_with ~prefix s
 let safe_http s =
   let n = if starts "https://" s then 8 else if starts "http://" s then 7 else 0 in
@@ -169,7 +172,19 @@ let native_property key value =
 let validate_schema json =
   ignore (object_fields ["schema";"trees";"assets"] ["schema";"trees";"assets"] json);
   if string (member "schema" json) <> "forester-public-v2" then fail Schema;
-  if list (member "assets" json) <> [] then fail Schema;
+  let images = List.map (fun asset ->
+    ignore (object_fields ["sha256";"mime";"bytes";"width";"height"]
+      ["sha256";"mime";"bytes";"width";"height"] asset);
+    let sha = string (member "sha256" asset) in
+    if String.length sha <> 64 || not (String.for_all (function '0'..'9' | 'a'..'f' -> true | _ -> false) sha)
+    then fail Schema;
+    if string (member "mime" asset) <> "image/jpeg" then fail Schema;
+    let positive limit = function `Int n when n > 0 && n <= limit -> n | _ -> fail Schema in
+    ignore (positive (32 * 1024 * 1024) (member "bytes" asset));
+    let width = positive 65535 (member "width" asset) and height = positive 65535 (member "height" asset) in
+    (sha, (width, height))) (list (member "assets" json)) in
+  if List.length images > 1000 then fail Limit;
+  if List.length (List.sort_uniq compare (List.map fst images)) <> List.length images then fail Schema;
   let identities = Hashtbl.create 32 in
   let budget = ref 0 in
   let tick () = incr budget; if !budget>20000 then fail Limit in
@@ -203,6 +218,10 @@ let validate_schema json =
     let props = object_fields property_keys [] (member "properties" json) in
     List.iter (fun (k,v) ->
       strings v;
+      if k = "isbn" then
+        List.iter (fun s -> let s = string s in
+          if String.length s > 17 || not (String.for_all (function '0'..'9' | 'X' | '-' -> true | _ -> false) s)
+          then fail Schema) (list v);
       if List.mem k ["doi";"orcid"] then
         List.iter (fun s -> ignore (native_property k (string s))) (list v);
       if List.mem k ["external";"slides";"video"] then
@@ -225,10 +244,15 @@ let validate_schema json =
     | "unavailable" ->
       let fields = object_fields ["kind";"label"] ["kind"] json in
       Option.iter (fun value -> ignore (string value)) (List.assoc_opt "label" fields)
+    | "image" ->
+      ignore (object_fields ["kind";"sha256";"alt"] ["kind";"sha256";"alt"] json);
+      if not (List.mem_assoc (string (member "sha256" json)) images) then fail Missing_target;
+      let alt = string (member "alt" json) in
+      if String.exists (fun c -> Char.code c < 0x20 || Char.code c = 0x7f) alt then fail Schema
     | _ -> fail Schema in
   let roots = list (member "trees" json) in
   List.iter (tree ~top:true 0) roots;
-  roots
+  { roots; images }
 let of_string text = protect (fun () ->
   json_preflight text;
   let json = try Yojson.Safe.from_string text with Yojson.Json_error _ -> fail Invalid_json in
@@ -472,7 +496,7 @@ let validate_graph roots =
       | "markdown" ->
         let doc = parse_chunk (string (member "text" node)) in
         inspect_references (fun id -> ignore (target id)) doc.Ir.blocks
-      | "subtree" | "unavailable" -> ()
+      | "subtree" | "unavailable" | "image" -> ()
       | _ -> fail Schema) (list (member "content" tree))) !vertices;
   let queue = Queue.create () in
   Array.iteri (fun v n -> if n=0 then Queue.add v queue) incoming;
@@ -483,7 +507,7 @@ let validate_graph roots =
       if incoming.(w)=0 then Queue.add w queue) outgoing.(v)
   done;
   if !visited <> !count then fail Cycle
-let compile_forest roots = protect (fun () ->
+let compile_forest { roots; images } = protect (fun () ->
   validate_graph roots;
   let rec emit_tree tree =
     let header = "\\title{" ^ Forester_6.escape_literal (string (member "title" tree)) ^ "}\n" in
@@ -517,6 +541,13 @@ let compile_forest roots = protect (fun () ->
          graph routing, which can suggest another tree and removes the final
          slash. This fixed href must neither resolve nor authorize a target. *)
       "\\p{\\<html:a>[href]{/_unavailable/}{" ^ Forester_6.escape_literal label ^ "}}\n"
+    | "image" ->
+      (* A sanitized JPEG named by its digest, which validation found among
+         the assets; the alt is a literal. *)
+      let sha = string (member "sha256" node) in
+      let width, height = List.assoc sha images in
+      "\\p{\\<html:img>[src]{/media/" ^ sha ^ ".jpg}[alt]{" ^ Forester_6.escape_literal (string (member "alt" node))
+      ^ "}[width]{" ^ string_of_int width ^ "}[height]{" ^ string_of_int height ^ "}{}}\n"
     | _ -> fail Schema in
   List.sort (fun a b -> String.compare (string (member "id" a)) (string (member "id" b))) roots
   |> List.map (fun root -> (string (member "id" root) ^ ".tree", emit_tree root)))
