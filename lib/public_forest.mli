@@ -4,7 +4,11 @@
     emits a native HTML anchor to the fixed /_unavailable/ href, defaulting to
     [非公開], without creating or authorizing a graph target. Title disclosure
     authorization belongs to the producer; arbitrary Markdown/raw link guards
-    are unchanged. Errors never contain input snippets or filenames. *)
+    are unchanged. The image node names a JPEG of the assets list by its
+    sha256 and carries a literal alt; it emits an img at /media/<sha256>.jpg
+    with the asset's width and height. Assets are only JPEG digests and sizes:
+    the bytes travel beside the projection and are served by the site.
+    Errors never contain input snippets or filenames. *)
 type error = Invalid_json | Schema | Invalid_id | Duplicate_id | Invalid_date
            | Unsafe_markdown | Missing_target | Cycle | Limit | Io | Unsafe_output
 type t

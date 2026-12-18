@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Public v2 accepts the producer's sanitized JPEGs: `assets` lists each by
+  `sha256`, `mime` (`image/jpeg` only), `bytes`, `width` and `height`, and an
+  `image` content node (`sha256`, literal `alt`) that names a listed one is
+  emitted as `<img src="/media/<sha256>.jpg">` with its size. An image node
+  whose digest is not listed is refused (`PF_TARGET`).
+- Public v2 accepts the `isbn` property (digits, `X` and `-`, at most 17
+  characters), emitted as `\meta{isbn}`.
+
 ### Changed
 
 - The project is renamed from `tree-md` to `tree_of_md`. The opam package and
