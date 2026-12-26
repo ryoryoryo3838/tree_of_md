@@ -547,6 +547,14 @@ let test_isbn () =
     ["PUBLICA.tree", "\\title{Public title}\n\\meta{isbn}{9784003368916}\n"] (compile (book "9784003368916"));
   List.iter (fun isbn -> reject (book isbn)) ["978\\x"; "isbn 978"; String.make 18 '9']
 
+let test_spine () =
+  let book props = forest [set "properties" (obj props) (tree ~id:"PUBLICA" ())] in
+  Alcotest.(check (list (pair string string))) "series, call number and spine colours are native metas"
+    ["PUBLICA.tree", "\\title{Public title}\n\\meta{call-number}{\u{3082}28-37}\n\\meta{series}{\u{8b1b}\u{8ac7}\u{793e}\u{6587}\u{5eab}}\n\\meta{spine-color}{\\verbFMD|#FMD3F9A6A}\n\\meta{spine-ink}{\\verbFMD|#FMD111111}\n"]
+    (compile (book ["series", strings ["講談社文庫"]; "call-number", strings ["も28-37"];
+      "spine-color", strings ["#3F9A6A"]; "spine-ink", strings ["#111111"]]));
+  List.iter (fun c -> reject (book ["spine-color", strings [c]])) ["red"; "#12345"; "#1234567"; "#GGGGGG"]
+
 let () = Alcotest.run "Public_forest"
   ["public-v2", [Alcotest.test_case "literal root and isolated Markdown" `Quick test_basic;
     Alcotest.test_case "exact schema rejects unknown keys and types" `Quick test_schema;
@@ -558,6 +566,7 @@ let () = Alcotest.run "Public_forest"
     Alcotest.test_case "optional numbered, expanded and metadata flags" `Quick test_transclusion_flags;
     Alcotest.test_case "public targets and containment/transclusion cycles" `Quick test_graph;
     Alcotest.test_case "isolated Markdown allowlist refuses residual syntax" `Quick test_markdown_boundary;
+    Alcotest.test_case "book spine properties" `Quick test_spine;
     Alcotest.test_case "protected code examples and inert ordinary math" `Quick test_protected_examples;
     Alcotest.test_case "strict JSON grammar, UTF-8 and resource limits" `Quick test_json_grammar_and_bounds;
     Alcotest.test_case "JSON-only file API and Tree_of_md façade" `Quick test_file_api;
