@@ -127,7 +127,7 @@ let id json = let s = string json in
 let boolean = function `Bool b -> b | _ -> fail Schema
 let property_keys = ["position"; "institution"; "venue"; "source"; "doi";
   "orcid"; "external"; "slides"; "video"; "bibtex"; "author"; "isbn";
-  "series"; "call-number"; "spine-color"; "spine-ink"]
+  "series"; "call-number"; "spine-color"; "spine-ink"; "cover"]
 let starts prefix s = String.starts_with ~prefix s
 let safe_http s =
   let n = if starts "https://" s then 8 else if starts "http://" s then 7 else 0 in
@@ -223,6 +223,9 @@ let validate_schema json =
         List.iter (fun s -> let s = string s in
           if String.length s > 17 || not (String.for_all (function '0'..'9' | 'X' | '-' -> true | _ -> false) s)
           then fail Schema) (list v);
+      (* `cover: none` takes a book's cover down; no other value. *)
+      if k = "cover" then
+        List.iter (fun s -> if string s <> "none" then fail Schema) (list v);
       (* A book's spine colours: #RRGGBB only. *)
       if List.mem k ["spine-color";"spine-ink"] then
         List.iter (fun s -> let s = string s in

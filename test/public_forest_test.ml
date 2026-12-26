@@ -553,7 +553,10 @@ let test_spine () =
     ["PUBLICA.tree", "\\title{Public title}\n\\meta{call-number}{\u{3082}28-37}\n\\meta{series}{\u{8b1b}\u{8ac7}\u{793e}\u{6587}\u{5eab}}\n\\meta{spine-color}{\\verbFMD|#FMD3F9A6A}\n\\meta{spine-ink}{\\verbFMD|#FMD111111}\n"]
     (compile (book ["series", strings ["講談社文庫"]; "call-number", strings ["も28-37"];
       "spine-color", strings ["#3F9A6A"]; "spine-ink", strings ["#111111"]]));
-  List.iter (fun c -> reject (book ["spine-color", strings [c]])) ["red"; "#12345"; "#1234567"; "#GGGGGG"]
+  List.iter (fun c -> reject (book ["spine-color", strings [c]])) ["red"; "#12345"; "#1234567"; "#GGGGGG"];
+  Alcotest.(check (list (pair string string))) "cover: none takes the cover down"
+    ["PUBLICA.tree", "\\title{Public title}\n\\meta{cover}{none}\n"] (compile (book ["cover", strings ["none"]]));
+  reject (book ["cover", strings ["x.jpg"]])
 
 let () = Alcotest.run "Public_forest"
   ["public-v2", [Alcotest.test_case "literal root and isolated Markdown" `Quick test_basic;
